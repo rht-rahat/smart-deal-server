@@ -6,9 +6,40 @@ const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
 const app = express();
 const port = process.env.PORT || 3000;
 
+var admin = require("firebase-admin");
+
+var serviceAccount = require("./smart-deals-x-firebase-admin.json");
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount)
+});
+
 // middleware
 app.use(cors());
 app.use(express.json());
+
+const verifyFireBaseToken = async(req, res, next) => {
+  // console.log(req.headers.authorization);
+
+  if(!req.headers.authorization) {
+    return res.status(401).send({message: "unauthorized access"})
+  }
+  const token = req.headers.authorization.split(" ")[1]
+  // console.log("token", token);
+
+  if(!token) {
+    return res.status(401).send({message: "unauthorize access"})
+  }
+
+
+  try {
+    const userInfo = await admin.auth().verifyIdToken(token)
+    req.token_email = userInfo.email
+    next()
+  } catch (error) {
+    return res.status(401).send({message: "unauthorize access"})
+  }
+}
 
 // database Connect
 const uri =
@@ -61,10 +92,13 @@ async function run() {
     });
 
     // single product
-    app.get("/products/", async (req, res) => {
+    app.get("/products",  async (req, res) => {
       const email = req.query.email;
       const query = {};
       if (email) {
+        // if(email !== req.token_email) {
+        //   return res.status(403).send({message: "forbidden access"})
+        // }
         query.email = email;
       }
       const cursor = productsCollectionDB.find(query).sort({ price_min: 1 });
@@ -124,10 +158,16 @@ async function run() {
     // bids related api
 
     // all bids get
-    app.get("/bids", async (req, res) => {
+    app.get("/bids", verifyFireBaseToken,  async (req, res) => {
+ 
       const email = req.query.email;
+      // console.log(req);
       const query = {};
       if (email) {
+        // console.log(req.token_email);
+        if(email !== req.token_email){
+          return res.status(403).send({message: "forbidden access"})
+        }
         query.buyer_email = email;
       }
       const cursor = bidsCollectionDB.find(query);
@@ -146,15 +186,15 @@ async function run() {
 
     // bids from login use by email
 
-    app.get("/bids", async (req, res) => {
-      const query = {};
-      if (query.email) {
-        query.buyer_email = email;
-      }
-      const cursor = bidsCollectionDB.find(query);
-      const result = await cursor.toArray();
-      res.send(result);
-    });
+    // app.get("/bids", async (req, res) => {
+    //   const query = {};
+    //   if (query.email) {
+    //     query.buyer_email = email;
+    //   }
+    //   const cursor = bidsCollectionDB.find(query);
+    //   const result = await cursor.toArray();
+    //   res.send(result);
+    // });
 
     // bids post api
     app.post("/bids", async (req, res) => {
